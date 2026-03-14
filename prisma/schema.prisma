@@ -1,0 +1,339 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model Customer {
+  id        String   @id @default(cuid())
+  tenantId  String
+  name      String
+  phone     String?
+  createdAt DateTime @default(now())
+
+  quotes Quote[]
+}
+
+model Tenant {
+  id        String   @id @default(cuid())
+  name      String
+  createdAt DateTime @default(now())
+
+  isActive Boolean @default(true)
+
+  ownerEmail String?
+
+  users   User[]
+  quotes  Quote[]
+  orders  Order[]
+  pricing PricingConfig?
+
+  subscription Subscription?
+}
+
+model Subscription {
+  id       String @id @default(cuid())
+  tenantId String @unique
+  tenant   Tenant @relation(fields: [tenantId], references: [id])
+
+  plan TenantPlan @default(FREE)
+
+  trialStartsAt DateTime  @default(now())
+  trialEndsAt   DateTime?
+
+  currentPeriodStartsAt DateTime?
+  currentPeriodEndsAt   DateTime?
+
+  status SubscriptionStatus @default(TRIALING)
+
+  // optional billing details
+  amountPerYear Int    @default(2000)
+  currency      String @default("INR")
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  payments SubscriptionPayment[]
+}
+
+model SubscriptionPayment {
+  id             String @id @default(cuid())
+  subscriptionId String
+  tenantId       String
+
+  amount    Int
+  currency  String   @default("INR")
+  method    String? // "UPI" | "BANK" | "CARD" etc
+  reference String? // UTR / txn id
+  paidAt    DateTime @default(now())
+
+  subscription Subscription @relation(fields: [subscriptionId], references: [id])
+
+  @@index([tenantId])
+  @@index([subscriptionId])
+}
+
+enum TenantPlan {
+  FREE
+  PAID
+}
+
+enum SubscriptionStatus {
+  TRIALING
+  ACTIVE
+  EXPIRED
+  CANCELLED
+}
+
+model User {
+  id                String         @id @default(cuid())
+  tenantId          String
+  tenant            Tenant         @relation(fields: [tenantId], references: [id])
+  name              String?
+  email             String         @unique
+  passwordHash      String
+  role              Role           @default(STAFF)
+  createdAt         DateTime       @default(now())
+  auditLogs         AuditLog[]
+  quoteHistories    QuoteHistory[]
+  createdMaterials  Material[]
+  permissions       String[]
+  emailVerified     Boolean        @default(false)
+  emailVerifyToken  String?        @unique
+  emailVerifyExpiry DateTime?
+
+  resetPasswordToken  String?        @unique
+  resetPasswordExpiry DateTime?
+  otpCode             String?
+  otpExpiry           DateTime?
+  refreshTokens       RefreshToken[]
+
+  @@unique([tenantId, email])
+}
+
+model RefreshToken {
+  id           String   @id @default(cuid())
+  userId       String
+  tokenHash    String
+  expiresAt    DateTime
+  revoked      Boolean  @default(false)
+  replacedById String?
+  createdAt    DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id])
+
+  ipAddress String?
+  userAgent String?
+  device    String?
+  location  String?
+
+  @@index([userId])
+}
+
+model Quote {
+  id             String         @id @default(cuid())
+  tenantId       String
+  tenant         Tenant         @relation(fields: [tenantId], references: [id])
+  customerName   String
+  customerId     String?
+  customer       Customer?      @relation(fields: [customerId], references: [id])
+  total          Int
+  discountType   DiscountType   @default(AMOUNT)
+  discountValue  Float          @default(0)
+  isLocked       Boolean        @default(false)
+  version        Int            @default(1)
+  items          Json
+  createdAt      DateTime       @default(now())
+  isDeleted      Boolean        @default(false)
+  deletedAt      DateTime?
+  lockedBy       String?
+  lockedAt       DateTime?
+  lockExpiresAt  DateTime?
+  quoteHistories QuoteHistory[]
+}
+
+model QuoteHistory {
+  id        String   @id @default(cuid())
+  quoteId   String
+  tenantId  String
+  userId    String?
+  version   Int      @default(1)
+  action    String
+  snapshot  Json
+  changes   Json?
+  createdAt DateTime @default(now())
+
+  quote Quote @relation(fields: [quoteId], references: [id])
+  user  User? @relation(fields: [userId], references: [id])
+
+  @@index([quoteId])
+  @@index([tenantId])
+}
+
+model Material {
+  id       String  @id @default(cuid())
+  tenantId String
+  name     String
+  unit     String
+  rate     Float
+  isActive Boolean @default(true)
+
+  createdById String?
+  createdBy   User?   @relation(fields: [createdById], references: [id])
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([tenantId, name])
+  @@index([tenantId])
+}
+
+model DashboardDailyStat {
+  id                String   @id @default(cuid())
+  tenantId          String
+  day               DateTime // store start-of-day (00:00)
+  revenue           Float    @default(0)
+  paidRevenue       Float    @default(0)
+  orders            Int      @default(0)
+  quotes            Int      @default(0)
+  pendingProduction Int      @default(0)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([tenantId, day])
+  @@index([tenantId, day])
+}
+
+enum DiscountType {
+  AMOUNT
+  PERCENT
+}
+
+enum Role {
+  ADMIN
+  STAFF
+}
+
+model PricingConfig {
+  id       String @id @default(cuid())
+  tenantId String @unique
+  tenant   Tenant @relation(fields: [tenantId], references: [id])
+
+  slidingRate  Int
+  casementRate Int
+  fixedRate    Int
+  doorRate     Int
+
+  glassSingle    Int
+  glassDouble    Int
+  glassToughened Int
+
+  meshRate Int
+
+  hardwareSliding  Int
+  hardwareCasement Int
+  hardwareDoor     Int
+
+  taxPercent    Int
+  defaultMargin Float            @default(0)
+  createdAt     DateTime         @default(now())
+  updatedAt     DateTime         @updatedAt
+  changedBy     String?
+  reason        String?
+  history       PricingHistory[]
+}
+
+model PricingHistory {
+  id              String @id @default(cuid())
+  tenantId        String
+  pricingConfigId String
+
+  changedBy String // userId / admin
+  oldValues Json // full snapshot
+  newValues Json // full snapshot
+
+  reason    String? // optional (festival offer, supplier change)
+  changedAt DateTime @default(now())
+
+  pricingConfig PricingConfig @relation(fields: [pricingConfigId], references: [id])
+
+  @@index([tenantId])
+  @@index([pricingConfigId])
+}
+
+enum OrderStatus {
+  NEW
+  CONFIRMED
+  IN_PRODUCTION
+  INSTALLED
+  CANCELLED
+}
+
+enum PaymentStatus {
+  PENDING
+  PARTIAL
+  PAID
+}
+
+model Order {
+  id           String  @id @default(cuid())
+  tenantId     String
+  quoteId      String?
+  customerName String
+  items        Json
+  total        Float
+
+  // ✅ Payment tracking
+  advancePaid   Float         @default(0)
+  balanceAmount Float
+  payments      Payment[]
+  paymentStatus PaymentStatus @default(PENDING)
+
+  status OrderStatus @default(NEW)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  tenant Tenant @relation(fields: [tenantId], references: [id])
+}
+
+model Payment {
+  id       String @id @default(cuid())
+  tenantId String
+  orderId  String
+
+  amount Float
+  method PaymentMethod
+  note   String?
+
+  createdAt DateTime @default(now())
+
+  order Order @relation(fields: [orderId], references: [id])
+
+  @@index([orderId])
+}
+
+enum PaymentMethod {
+  CASH
+  UPI
+  BANK
+}
+
+model AuditLog {
+  id        String   @id @default(cuid())
+  tenantId  String
+  userId    String
+  action    String
+  entity    String
+  metadata  Json?
+  entityId  String
+  oldValue  Json?
+  newValue  Json?
+  createdAt DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id])
+}

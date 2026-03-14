@@ -1,0 +1,13 @@
+import "express";
+
+declare module "express" {
+  interface Request {
+    user?: {
+      userId: string;
+      tenantId: string;
+      role: string;
+      email: string;
+      permissions?: string[];
+    };
+  }
+}
